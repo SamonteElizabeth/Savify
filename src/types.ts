@@ -18,14 +18,14 @@ export interface Expense {
   date: string;
   payment_type: string;
   notes?: string;
+  savings_id?: number;
 }
 
-export interface SavingsGoal {
+export interface Budget {
   id: number;
-  goal_name: string;
-  target_amount: number;
-  saved_amount: number;
-  target_date: string;
+  budget_name: string;
+  available_amount: number;
+  category: string;
 }
 
 export interface LentRecord {
@@ -54,7 +54,7 @@ export interface CalendarEvent {
 export interface DashboardData {
   totalIncome: number;
   totalExpenses: number;
-  totalSavings: number;
+  totalBudgets: number;
   totalLent: number;
   categoryBreakdown: { category: string; total: number }[];
   calendarSummary: { event_type: string; count: number }[];

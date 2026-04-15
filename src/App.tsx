@@ -30,7 +30,7 @@ import {
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO } from 'date-fns';
 import { cn } from './lib/utils';
 import { 
-  User, Income, Expense, SavingsGoal, LentRecord, Note, CalendarEvent, DashboardData 
+  User, Income, Expense, Budget, LentRecord, Note, CalendarEvent, DashboardData 
 } from './types';
 
 // --- Components ---
@@ -38,7 +38,7 @@ import {
 const BottomNav = ({ activeTab, setActiveTab }: { activeTab: string, setActiveTab: (tab: string) => void }) => {
   const tabs = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Home' },
-    { id: 'savings', icon: PiggyBank, label: 'Save' },
+    { id: 'budgets', icon: PiggyBank, label: 'Budget' },
     { id: 'expenses', icon: Receipt, label: 'Spend' },
     { id: 'lent', icon: HandCoins, label: 'Lent' },
     { id: 'calendar', icon: CalendarIcon, label: 'Work' },
@@ -93,12 +93,13 @@ const FAB = ({ onClick }: { onClick: () => void }) => (
 
 // --- Forms ---
 
-const AddExpenseForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCancel: () => void }) => {
+const AddExpenseForm = ({ onAdd, onCancel, budgets }: { onAdd: (data: any) => void, onCancel: () => void, budgets: Budget[] }) => {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Food');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [paymentType, setPaymentType] = useState('Cash');
   const [notes, setNotes] = useState('');
+  const [selectedBudget, setSelectedBudget] = useState('');
 
   const categories = ['Food', 'Transport', 'Bills', 'Rent', 'Utilities', 'Entertainment', 'Others'];
   const paymentTypes = ['Cash', 'Bank', 'E-wallet'];
@@ -166,6 +167,18 @@ const AddExpenseForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCan
         </div>
 
         <div className="relative">
+          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Add to Budget (Optional)</label>
+          <select 
+            value={selectedBudget} 
+            onChange={e => setSelectedBudget(e.target.value)} 
+            className="w-full bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-teal-500/20 appearance-none"
+          >
+            <option value="">No deduction</option>
+            {budgets.map(s => <option key={s.id} value={s.id}>{s.budget_name} (₱{(s.available_amount || (s.budget_limit - (s.spent_amount || 0)) || 0).toLocaleString()} available)</option>)}
+          </select>
+        </div>
+
+        <div className="relative">
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Notes</label>
           <textarea 
             value={notes} 
@@ -182,7 +195,14 @@ const AddExpenseForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCan
         <button 
           onClick={() => {
             if (!amount) return alert('Please enter an amount');
-            onAdd({ amount: parseFloat(amount), category, date, payment_type: paymentType, notes });
+            onAdd({ 
+              amount: parseFloat(amount), 
+              category, 
+              date, 
+              payment_type: paymentType, 
+              notes,
+              savings_id: selectedBudget ? parseInt(selectedBudget) : undefined
+            });
           }} 
           className="flex-1 py-4 bg-teal-600 text-white rounded-2xl font-bold text-sm shadow-lg shadow-teal-100 hover:bg-teal-700 transition-colors"
         >
@@ -241,35 +261,43 @@ const AddIncomeForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCanc
   );
 };
 
-const AddSavingsGoalForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCancel: () => void }) => {
+const AddBudgetForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, onCancel: () => void }) => {
   const [name, setName] = useState('');
-  const [target, setTarget] = useState('');
-  const [date, setDate] = useState('');
+  const [availableAmount, setAvailableAmount] = useState('');
+  const [category, setCategory] = useState('Salary');
+
+  const categories = ['Salary', 'Others'];
 
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">New Goal</h2>
-        <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Savings Objective</p>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">New Budget</h2>
+        <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Spending Limit</p>
       </div>
 
       <div className="space-y-5">
         <div className="relative">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Goal Name</label>
-          <input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-teal-500/20 placeholder:text-slate-300" placeholder="New Car, Vacation, etc." />
+          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Budget Name</label>
+          <input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-teal-500/20 placeholder:text-slate-300" placeholder="Monthly Food Budget" />
         </div>
 
         <div className="relative">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Target Amount</label>
+          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Available Amount</label>
           <div className="flex items-center bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 focus-within:ring-2 focus-within:ring-teal-500/20 transition-all">
             <span className="text-2xl font-bold text-slate-400 mr-1">₱</span>
-            <input type="number" value={target} onChange={e => setTarget(e.target.value)} className="w-full bg-transparent border-none p-0 text-2xl font-bold text-slate-900 focus:ring-0 placeholder:text-slate-200" placeholder="0.00" />
+            <input type="number" value={availableAmount} onChange={e => setAvailableAmount(e.target.value)} className="w-full bg-transparent border-none p-0 text-2xl font-bold text-slate-900 focus:ring-0 placeholder:text-slate-200" placeholder="10000.00" />
           </div>
         </div>
 
         <div className="relative">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Target Date</label>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className="w-full bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-teal-500/20" />
+          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest absolute left-4 top-3">Category</label>
+          <select 
+            value={category} 
+            onChange={e => setCategory(e.target.value)} 
+            className="w-full bg-slate-50 rounded-2xl border border-slate-100 px-4 pt-10 pb-4 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-teal-500/20 appearance-none"
+          >
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
         </div>
       </div>
 
@@ -277,12 +305,12 @@ const AddSavingsGoalForm = ({ onAdd, onCancel }: { onAdd: (data: any) => void, o
         <button onClick={onCancel} className="flex-1 py-4 bg-slate-100 text-slate-500 rounded-2xl font-bold text-sm hover:bg-slate-200 transition-colors">Cancel</button>
         <button 
           onClick={() => {
-            if (!name || !target || !date) return alert('Please fill all fields');
-            onAdd({ goal_name: name, target_amount: parseFloat(target), target_date: date });
+            if (!name || !availableAmount || !category) return alert('Please fill all fields');
+            onAdd({ budget_name: name, available_amount: parseFloat(availableAmount), category });
           }} 
           className="flex-1 py-4 bg-teal-600 text-white rounded-2xl font-bold text-sm shadow-lg shadow-teal-100 hover:bg-teal-700 transition-colors"
         >
-          Create Goal
+          Create Budget
         </button>
       </div>
     </div>
@@ -474,7 +502,6 @@ const DashboardView = ({ data, user, incomes, onDeleteIncome }: { data: Dashboar
   if (!data) return <div className="p-8 text-center text-slate-500 font-mono">INITIALIZING SYSTEM...</div>;
 
   const remainingBalance = data.totalIncome - data.totalExpenses;
-  const savingsRate = data.totalIncome > 0 ? (data.totalSavings / data.totalIncome) * 100 : 0;
 
   const COLORS = ['#0d9488', '#0891b2', '#0284c7', '#2563eb', '#4f46e5', '#7c3aed'];
 
@@ -534,10 +561,18 @@ const DashboardView = ({ data, user, incomes, onDeleteIncome }: { data: Dashboar
           <div className="flex justify-between items-start">
             <div>
               <p className="text-slate-400 text-[10px] font-bold uppercase tracking-[0.2em]">Available Balance</p>
-              <h2 className="text-5xl font-bold mt-2 tracking-tighter">₱{remainingBalance.toLocaleString()}</h2>
+              <h2 className={`text-5xl font-bold mt-2 tracking-tighter ${remainingBalance >= 0 ? 'text-white' : 'text-rose-400'}`}>
+                ₱{remainingBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </h2>
+              <div className="flex items-center gap-2 mt-3">
+                <div className={`w-2 h-2 rounded-full ${remainingBalance >= 0 ? 'bg-teal-400' : 'bg-rose-400'}`} />
+                <span className={`text-xs font-medium ${remainingBalance >= 0 ? 'text-teal-400' : 'text-rose-400'}`}>
+                  {remainingBalance >= 0 ? 'Positive Balance' : 'Negative Balance'}
+                </span>
+              </div>
             </div>
             <div className="w-12 h-12 bg-white/5 rounded-2xl border border-white/10 flex items-center justify-center">
-              <Wallet size={24} className="text-teal-400" />
+              <Wallet size={24} className={remainingBalance >= 0 ? 'text-teal-400' : 'text-rose-400'} />
             </div>
           </div>
           
@@ -545,16 +580,16 @@ const DashboardView = ({ data, user, incomes, onDeleteIncome }: { data: Dashboar
             <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10 hover:bg-white/10 transition-colors">
               <div className="flex items-center gap-2 text-teal-400 text-[10px] font-bold uppercase tracking-wider mb-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse" />
-                <span>Income</span>
+                <span>Total Income</span>
               </div>
-              <p className="font-bold text-2xl tracking-tight">₱{data.totalIncome.toLocaleString()}</p>
+              <p className="font-bold text-2xl tracking-tight text-teal-300">₱{data.totalIncome.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
             </div>
             <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10 hover:bg-white/10 transition-colors">
               <div className="flex items-center gap-2 text-rose-400 text-[10px] font-bold uppercase tracking-wider mb-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                <span>Expenses</span>
+                <span>Total Expenses</span>
               </div>
-              <p className="font-bold text-2xl tracking-tight">₱{data.totalExpenses.toLocaleString()}</p>
+              <p className="font-bold text-2xl tracking-tight text-rose-300">₱{data.totalExpenses.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
             </div>
           </div>
         </div>
@@ -566,19 +601,19 @@ const DashboardView = ({ data, user, incomes, onDeleteIncome }: { data: Dashboar
           <div>
             <div className="flex items-center gap-2 text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-3">
               <PiggyBank size={14} className="text-teal-600" />
-              <span>Savings</span>
+              <span>Budget Spending</span>
             </div>
-            <p className="text-2xl font-bold text-slate-900 tracking-tight">₱{data.totalSavings.toLocaleString()}</p>
+            <p className="text-2xl font-bold text-slate-900 tracking-tight">₱{data.totalBudgets.toLocaleString()}</p>
           </div>
           <div className="mt-4">
             <div className="flex justify-between text-[10px] font-bold text-slate-400 mb-1 uppercase">
-              <span>Rate</span>
-              <span>{Math.round(savingsRate)}%</span>
+              <span>Total Spent</span>
+              <span>This Month</span>
             </div>
             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
               <motion.div 
                 initial={{ width: 0 }}
-                animate={{ width: `${Math.min(savingsRate, 100)}%` }}
+                animate={{ width: '100%' }}
                 className="bg-teal-600 h-full rounded-full"
               />
             </div>
@@ -773,37 +808,37 @@ const ExpensesView = ({ expenses, onDelete }: { expenses: Expense[], onDelete: (
   );
 };
 
-const SavingsView = ({ goals, onDelete }: { goals: SavingsGoal[], onDelete: (id: number) => void }) => {
+const BudgetView = ({ budgets, onDelete, onAddContribution }: { budgets: Budget[], onDelete: (id: number) => void, onAddContribution: (id: number, amount: number) => void }) => {
   return (
     <div className="space-y-8 pb-32">
       <header className="px-1">
-        <p className="text-teal-600 text-[10px] font-bold uppercase tracking-[0.2em] mb-1">Future Planning</p>
-        <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Savings Goals</h1>
+        <p className="text-teal-600 text-[10px] font-bold uppercase tracking-[0.2em] mb-1">Spending Control</p>
+        <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Budgets</h1>
       </header>
 
-      {goals.length === 0 ? (
+      {budgets.length === 0 ? (
         <div className="text-center py-24">
           <div className="w-20 h-20 bg-slate-100 rounded-[2rem] flex items-center justify-center mx-auto mb-6 text-slate-300">
             <PiggyBank size={36} />
           </div>
-          <p className="text-slate-400 text-sm font-bold uppercase tracking-widest">No goals set yet</p>
+          <p className="text-slate-400 text-sm font-bold uppercase tracking-widest">No budgets set yet</p>
         </div>
       ) : (
         <div className="space-y-6">
-          {goals.map((goal) => {
-            const progress = (goal.saved_amount / goal.target_amount) * 100;
-            const remaining = goal.target_amount - goal.saved_amount;
+          {budgets.map((budget) => {
+            // Handle both old and new budget structures for backward compatibility
+            const availableAmount = budget.available_amount || (budget.budget_limit - (budget.spent_amount || 0)) || 0;
             
             return (
-              <Card key={goal.id} className="space-y-6 group relative overflow-hidden p-8">
+              <Card key={budget.id} className="space-y-6 group relative overflow-hidden p-8">
                 <div className="absolute top-0 left-0 w-1.5 h-full bg-teal-500" />
                 <div className="flex justify-between items-start">
                   <div>
-                    <h3 className="font-bold text-xl text-slate-900 tracking-tight">{goal.goal_name}</h3>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.15em] mt-1">Target: {format(parseISO(goal.target_date), 'MMMM yyyy')}</p>
+                    <h3 className="font-bold text-xl text-slate-900 tracking-tight">{budget.budget_name}</h3>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.15em] mt-1">{budget.category}</p>
                   </div>
                   <button 
-                    onClick={() => onDelete(goal.id)}
+                    onClick={() => onDelete(budget.id)}
                     className="p-2.5 text-slate-500 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
                   >
                     <X size={20} />
@@ -812,19 +847,21 @@ const SavingsView = ({ goals, onDelete }: { goals: SavingsGoal[], onDelete: (id:
                 
                 <div className="space-y-3">
                   <div className="flex justify-between items-end">
-                    <p className="text-3xl font-bold text-slate-900 tracking-tighter">₱{goal.saved_amount.toLocaleString()}</p>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pb-1">of ₱{goal.target_amount.toLocaleString()}</p>
+                    <p className="text-3xl font-bold text-slate-900 tracking-tighter">₱{availableAmount.toLocaleString()}</p>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pb-1">Available Balance</p>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
                     <motion.div 
                       initial={{ width: 0 }}
-                      animate={{ width: `${Math.min(progress, 100)}%` }}
-                      className="bg-gradient-to-r from-teal-500 to-cyan-500 h-full rounded-full shadow-[0_0_10px_rgba(20,184,166,0.3)]"
+                      animate={{ width: availableAmount > 0 ? '100%' : '0%' }}
+                      className={`h-full rounded-full shadow-[0_0_10px_rgba(20,184,166,0.3)] ${availableAmount > 0 ? 'bg-gradient-to-r from-teal-500 to-cyan-500' : 'bg-gradient-to-r from-rose-500 to-red-500'}`}
                     />
                   </div>
                   <div className="flex justify-between text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-teal-600">{Math.round(progress)}% Complete</span>
-                    <span className="text-slate-400">₱{remaining.toLocaleString()} Remaining</span>
+                    <span className={availableAmount > 0 ? 'text-teal-600' : 'text-rose-600'}>
+                      {availableAmount > 0 ? 'Funds Available' : 'No Funds Remaining'}
+                    </span>
+                    <span className="text-slate-400">Ready to Spend</span>
                   </div>
                 </div>
               </Card>
@@ -1179,7 +1216,7 @@ export default function App() {
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
-  const [savings, setSavings] = useState<SavingsGoal[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
   const [lent, setLent] = useState<LentRecord[]>([]);
   const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -1191,11 +1228,11 @@ export default function App() {
     const headers = { 'Authorization': `Bearer ${token}` };
     
     try {
-      const [dashRes, expRes, incRes, savRes, lentRes, calRes, noteRes] = await Promise.all([
+      const [dashRes, expRes, incRes, budRes, lentRes, calRes, noteRes] = await Promise.all([
         fetch('/api/dashboard', { headers }),
         fetch('/api/expenses', { headers }),
         fetch('/api/income', { headers }),
-        fetch('/api/savings', { headers }),
+        fetch('/api/budgets', { headers }),
         fetch('/api/lent', { headers }),
         fetch('/api/calendar', { headers }),
         fetch('/api/notes', { headers }),
@@ -1209,7 +1246,7 @@ export default function App() {
       setDashboardData(await dashRes.json());
       setExpenses(await expRes.json());
       setIncomes(await incRes.json());
-      setSavings(await savRes.json());
+      setBudgets(await budRes.json());
       setLent(await lentRes.json());
       setCalendar(await calRes.json());
       setNotes(await noteRes.json());
@@ -1246,7 +1283,7 @@ export default function App() {
   };
 
   const handleAddContribution = async (id: number, amount: number) => {
-    const res = await fetch(`/api/savings/${id}`, {
+    const res = await fetch(`/api/budgets/${id}`, {
       method: 'PATCH',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount })
@@ -1319,15 +1356,15 @@ export default function App() {
     }
   };
 
-  const handleDeleteSavings = async (id: number) => {
+  const handleDeleteBudgets = async (id: number) => {
     try {
-      const res = await fetch(`/api/savings/${id}`, {
+      const res = await fetch(`/api/budgets/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.status === 401 || res.status === 403) return handleLogout();
-      if (!res.ok) throw new Error('Failed to delete goal');
-      showToast('Goal deleted');
+      if (!res.ok) throw new Error('Failed to delete budget');
+      showToast('Budget deleted');
       fetchData();
     } catch (e: any) {
       showToast(e.message, 'error');
@@ -1436,7 +1473,7 @@ export default function App() {
           >
             {activeTab === 'dashboard' && <DashboardView data={dashboardData} user={user} incomes={incomes} onDeleteIncome={handleDeleteIncome} />}
             {activeTab === 'expenses' && <ExpensesView expenses={expenses} onDelete={handleDeleteExpense} />}
-            {activeTab === 'savings' && <SavingsView goals={savings} onDelete={handleDeleteSavings} />}
+            {activeTab === 'budgets' && <BudgetView budgets={budgets} onDelete={handleDeleteBudgets} onAddContribution={handleAddContribution} />}
             {activeTab === 'lent' && <LentView records={lent} onPayment={handleLentPayment} onDelete={handleDeleteLent} />}
             {activeTab === 'calendar' && <CalendarView events={calendar} onDelete={handleDeleteEvent} />}
             {activeTab === 'notes' && <NotesView notes={notes} onPin={handlePinNote} onDelete={handleDeleteNote} />}
@@ -1448,7 +1485,7 @@ export default function App() {
         <FAB onClick={() => {
           const formMap: Record<string, string> = {
             'expenses': 'expense',
-            'savings': 'saving',
+            'budgets': 'budget',
             'lent': 'lent',
             'calendar': 'event',
             'notes': 'note',
@@ -1488,9 +1525,9 @@ export default function App() {
               </button>
 
               <div className="overflow-y-auto p-8 pb-12 sm:pb-8 pt-12">
-                {activeForm === 'expense' && <AddExpenseForm onAdd={(d) => handleAddRecord('/api/expenses', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
+                {activeForm === 'expense' && <AddExpenseForm onAdd={(d) => handleAddRecord('/api/expenses', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} budgets={budgets} />}
                 {activeForm === 'income' && <AddIncomeForm onAdd={(d) => handleAddRecord('/api/income', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
-                {activeForm === 'saving' && <AddSavingsGoalForm onAdd={(d) => handleAddRecord('/api/savings', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
+                {activeForm === 'budget' && <AddBudgetForm onAdd={(d) => handleAddRecord('/api/budgets', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
                 {activeForm === 'lent' && <AddLentRecordForm onAdd={(d) => handleAddRecord('/api/lent', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
                 {activeForm === 'note' && <AddNoteForm onAdd={(d) => handleAddRecord('/api/notes', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}
                 {activeForm === 'event' && <AddCalendarEventForm onAdd={(d) => handleAddRecord('/api/calendar', d)} onCancel={() => { setIsAddModalOpen(false); setActiveForm(null); }} />}

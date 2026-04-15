@@ -39,16 +39,17 @@ db.exec(`
     date DATE NOT NULL,
     payment_type TEXT NOT NULL,
     notes TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    savings_id INTEGER,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (savings_id) REFERENCES budget_goals (id) ON DELETE SET NULL
   );
 
-  CREATE TABLE IF NOT EXISTS savings_goals (
+  CREATE TABLE IF NOT EXISTS budgets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    goal_name TEXT NOT NULL,
-    target_amount REAL NOT NULL,
-    saved_amount REAL DEFAULT 0,
-    target_date DATE NOT NULL,
+    budget_name TEXT NOT NULL,
+    available_amount REAL NOT NULL,
+    category TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
   );
 
@@ -89,6 +90,13 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
   );
 `);
+
+  // Add savings_id column to expenses if it doesn't exist
+  try {
+    db.exec(`ALTER TABLE expenses ADD COLUMN savings_id INTEGER`);
+  } catch (e) {
+    // Column might already exist
+  }
 
 async function startServer() {
   const app = express();
@@ -148,7 +156,7 @@ async function startServer() {
 
     const income = db.prepare("SELECT SUM(amount) as total FROM income WHERE user_id = ? AND strftime('%Y-%m', date) = ?").get(userId, month) as any;
     const expenses = db.prepare("SELECT SUM(amount) as total FROM expenses WHERE user_id = ? AND strftime('%Y-%m', date) = ?").get(userId, month) as any;
-    const savings = db.prepare("SELECT SUM(saved_amount) as total FROM savings_goals WHERE user_id = ?").get(userId) as any;
+    const budgets = db.prepare("SELECT SUM(spent_amount) as total FROM budgets WHERE user_id = ?").get(userId) as any;
     const lent = db.prepare("SELECT SUM(amount) as total FROM lent_records WHERE user_id = ? AND status != 'Paid'").get(userId) as any;
     
     const categoryBreakdown = db.prepare("SELECT category, SUM(amount) as total FROM expenses WHERE user_id = ? AND strftime('%Y-%m', date) = ? GROUP BY category").all(userId, month);
@@ -158,7 +166,7 @@ async function startServer() {
     res.json({
       totalIncome: income?.total || 0,
       totalExpenses: expenses?.total || 0,
-      totalSavings: savings?.total || 0,
+      totalBudgets: budgets?.total || 0,
       totalLent: lent?.total || 0,
       categoryBreakdown,
       calendarSummary
@@ -201,38 +209,60 @@ async function startServer() {
 
   app.post("/api/expenses", authenticateToken, (req: any, res) => {
     const userId = req.user.id;
-    const { amount, category, date, payment_type, notes } = req.body;
-    db.prepare("INSERT INTO expenses (user_id, amount, category, date, payment_type, notes) VALUES (?, ?, ?, ?, ?, ?)").run(userId, amount, category, date, payment_type, notes);
+    const { amount, category, date, payment_type, notes, savings_id } = req.body;
+    const insert = db.prepare("INSERT INTO expenses (user_id, amount, category, date, payment_type, notes, savings_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const result = insert.run(userId, amount, category, date, payment_type, notes, savings_id || null);
+    
+    // If savings_id is provided, deduct from budget available_amount
+    if (savings_id) {
+      db.prepare("UPDATE budgets SET available_amount = available_amount - ? WHERE id = ? AND user_id = ?").run(amount, savings_id, userId);
+    }
+    
     res.json({ success: true });
   });
 
   app.delete("/api/expenses/:id", authenticateToken, (req: any, res) => {
-    db.prepare("DELETE FROM expenses WHERE id = ? AND user_id = ?").run(req.params.id, req.user.id);
+    const expenseId = req.params.id;
+    const userId = req.user.id;
+    
+    // Get the expense data before deleting
+    const expense = db.prepare("SELECT amount, savings_id FROM expenses WHERE id = ? AND user_id = ?").get(expenseId, userId);
+    
+    if (expense) {
+      // Delete the expense
+      db.prepare("DELETE FROM expenses WHERE id = ? AND user_id = ?").run(expenseId, userId);
+      
+      // If the expense was assigned to a budget, add the amount back to available_amount
+      if (expense.savings_id) {
+        db.prepare("UPDATE budgets SET available_amount = available_amount + ? WHERE id = ? AND user_id = ?").run(expense.amount, expense.savings_id, userId);
+      }
+    }
+    
     res.json({ success: true });
   });
 
-  // Savings Routes
-  app.get("/api/savings", authenticateToken, (req: any, res) => {
+  // Budget Routes
+  app.get("/api/budgets", authenticateToken, (req: any, res) => {
     const userId = req.user.id;
-    const data = db.prepare("SELECT * FROM savings_goals WHERE user_id = ?").all(userId);
+    const data = db.prepare("SELECT * FROM budgets WHERE user_id = ?").all(userId);
     res.json(data);
   });
 
-  app.post("/api/savings", authenticateToken, (req: any, res) => {
+  app.post("/api/budgets", authenticateToken, (req: any, res) => {
     const userId = req.user.id;
-    const { goal_name, target_amount, target_date } = req.body;
-    db.prepare("INSERT INTO savings_goals (user_id, goal_name, target_amount, target_date) VALUES (?, ?, ?, ?)").run(userId, goal_name, target_amount, target_date);
+    const { budget_name, available_amount, category } = req.body;
+    db.prepare("INSERT INTO budgets (user_id, budget_name, available_amount, category) VALUES (?, ?, ?, ?)").run(userId, budget_name, available_amount, category);
     res.json({ success: true });
   });
 
-  app.patch("/api/savings/:id", authenticateToken, (req: any, res) => {
+  app.patch("/api/budgets/:id", authenticateToken, (req: any, res) => {
     const { amount } = req.body;
-    db.prepare("UPDATE savings_goals SET saved_amount = saved_amount + ? WHERE id = ? AND user_id = ?").run(amount, req.params.id, req.user.id);
+    db.prepare("UPDATE budgets SET available_amount = available_amount - ? WHERE id = ? AND user_id = ?").run(amount, req.params.id, req.user.id);
     res.json({ success: true });
   });
 
-  app.delete("/api/savings/:id", authenticateToken, (req: any, res) => {
-    db.prepare("DELETE FROM savings_goals WHERE id = ? AND user_id = ?").run(req.params.id, req.user.id);
+  app.delete("/api/budgets/:id", authenticateToken, (req: any, res) => {
+    db.prepare("DELETE FROM budgets WHERE id = ? AND user_id = ?").run(req.params.id, req.user.id);
     res.json({ success: true });
   });
 
